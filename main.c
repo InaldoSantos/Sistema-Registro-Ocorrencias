@@ -4,15 +4,25 @@
 
 #define MAX_OCORRENCIAS 100
 
+/* 
+ * Estrutura de Dados Expandida (Passo 2)
+ * Reúne atributos descritivos, de autoria, de estado e de auditoria.
+ */
 typedef struct Ocorrencia
 {
-    int codigo;
+    int codigo; 
+    char usuario_responsavel[50];
     char titulo[100];
     char descricao[300];
     char local[100];
     char status[20];
+    char obsercacao[200];
+    char data_criacao[20];
+    char data_atualizacao[20];
+    char data_conclusao[20];
 } Ocorrencia;
 
+/* Protótipos das funções do sistema */
 void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade);
 void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
 //void consultarOcorrencia();
@@ -36,13 +46,16 @@ int main()
         printf("5. Excluir ocorrencia\n");
         printf("6. Alterar status da ocorrencia\n");
         printf("0. Sair\n");
-
+        printf("===============================================\n");
         printf("\nDigite uma opcao: ");
-        scanf("%d", &opcao);
-
-        int c;
-        while ((c = getchar()) != '\n' && c != EOF)
-            ;
+        
+        if (scanf("%d", &opcao) != 1) {
+            limparBuffer();
+            printf("\n[Erro] Entrada invalida! Digite um numero inteiro.\n");
+            opcao = -1;
+            continue;
+        }
+        limparBuffer();
 
         switch (opcao)
         {
@@ -76,22 +89,34 @@ int main()
             break;
 
         default:
-            printf("\nOpcao invalida!\n");
+            printf("\nOpcao invalida! Tente novamente.\n");
         }
 
     } while (opcao != 0);
 
-    free(ocorrencias);
-
+    /* Liberação da memória alocada no Heap para evitar Memory Leak */
+    if (ocorrencias != NULL) {
+        free(ocorrencias);
+        ocorrencias = NULL;
+    }
     return 0;
 }
 
-// 1. Registrar
+/* Função utilitária para descartar caracteres residuais no buffer de entrada (stdin) */
+void limparBuffer(void) {
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+/* 
+ * Função: registrarOcorrencia
+ * Aloca dinamicamente o espaço no Heap via realloc e cadastra a ocorrência completa.
+ */
 void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade)
 {
     if (*quantidade >= MAX_OCORRENCIAS)
     {
-        printf("\nLimite maximo de ocorrencias atingido!\n");
+        printf("\n[Erro] Limite maximo de %d ocorrencias atingido!\n", MAX_OCORRENCIAS);
         return;
     }
     Ocorrencia *temporario;
@@ -130,6 +155,13 @@ void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade)
     printf("\nOcorrencia registrada! Codigo: %d\n", nova->codigo);
 }
 
-void listarOcorrencias(Ocorrencia ocorrencias[], int quantidade) {
-
+void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
+    for (int i = 0; i < quantidade; i++) {
+        printf("Codigo: %d\n", ocorrencias[i].codigo);
+        printf("Titulo: %s\n", ocorrencias[i].titulo);
+        printf("Descricao: %s\n", ocorrencias[i].descricao);
+        printf("Local: %s\n", ocorrencias[i].local);
+        printf("Status: %s\n", ocorrencias[i].status);
+        printf("----------------------------------------\n");
+    }
 }
