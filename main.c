@@ -25,7 +25,7 @@ typedef struct Ocorrencia
 /* Protótipos das funções do sistema */
 void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade);
 void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
-//void consultarOcorrencia();
+void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 //void alterarOcorrencia();
 //void excluirOcorrencia();
 //void alterarStatus();
@@ -163,5 +163,32 @@ void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
         printf("Local: %s\n", ocorrencias[i].local);
         printf("Status: %s\n", ocorrencias[i].status);
         printf("----------------------------------------\n");
+    }
+}
+
+void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade){
+    int codigo;
+    while (1){
+         printf("\nCodigo da ocorrencia (0 para voltar ao menu): ");
+
+         if (scanf("%d", &codigo) != 1) {
+            limparBuffer();
+            printf("\n[Erro] Codigo invalido! Digite um numero inteiro.\n");
+            continue;
+         }
+
+         if (codigo == 0) {
+            return;
+        }
+
+        int indice = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (indice == -1) {
+            printf("\n[Erro] Nenhuma ocorrencia encontrada com o codigo %d. Tente novamente.\n", codigo);
+            continue;
+        }
+
+        printf("\n");
+        exibirOcorrencia(&ocorrencias[indice]);
+        return;
     }
 }
