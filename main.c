@@ -121,7 +121,7 @@ int main(void) {
 
         switch (opcao) {
             case 1:
-                printf("Registrar: entra na Etapa 2.\n");
+                registrarOcorrencia(&ocorrencias, &quantidade, &capacidade);
                 break;
             case 2:
                 printf("Listar: entra na Etapa 3.\n");
@@ -146,7 +146,98 @@ int main(void) {
 
     /* Libera a memória do vetor antes de sair. */
     free(ocorrencias);
-    (void)quantidade;
-    (void)capacidade;
     return 0;
+}
+
+/*
+ * ============================================================
+ * ETAPA 2: registrar com alocação dinâmica e realloc
+ * ============================================================
+ */
+
+/* Lê uma linha de texto com fgets, que respeita o tamanho
+ * do destino e não estoura o campo. Remove o Enter do fim. */
+void lerTexto(char *destino, int tamanho) {
+    if (fgets(destino, tamanho, stdin) != NULL) {
+        /* strcspn acha a posição do Enter; trocar por '\0'
+         * fecha a string sem o quebra de linha. */
+        destino[strcspn(destino, "\n")] = '\0';
+    } else {
+        destino[0] = '\0';
+    }
+}
+
+/* Preenche destino com a data e hora atuais no formato
+ * DD/MM/AAAA HH:MM, usando a biblioteca time.h. */
+void obterDataAtual(char *destino, int tamanho) {
+    time_t agora = time(NULL);
+    struct tm *info = localtime(&agora);
+    strftime(destino, tamanho, "%d/%m/%Y %H:%M", info);
+}
+
+/* Traduz o status do enum para o texto da tela e do arquivo.
+ * O enum guarda o valor; quem mostra é esta função. */
+const char *statusParaTexto(Status status) {
+    switch (status) {
+        case ABERTA:       return "Aberta";
+        case EM_ANDAMENTO: return "Em andamento";
+        case CONCLUIDA:    return "Concluída";
+        case CANCELADA:    return "Cancelada";
+        case ARQUIVADA:    return "Arquivada";
+    }
+    return "Desconhecido";
+}
+
+/* Registra uma nova ocorrência no vetor dinâmico.
+ * Se o vetor estiver cheio, dobra a capacidade com realloc
+ * antes de guardar, sem limite fixo de registros. */
+void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade) {
+    /* Crescimento do vetor: quando quantidade iguala a
+     * capacidade, dobra. Começa com 4 posições. */
+    if (*quantidade == *capacidade) {
+        int novaCapacidade = (*capacidade == 0) ? 4 : *capacidade * 2;
+
+        /* O resultado do realloc vai para uma variável
+         * temporária: se ele falhar e devolver NULL, o
+         * endereço original continua guardado e nada se perde. */
+        Ocorrencia *temporario = realloc(*ocorrencias,
+                                         novaCapacidade * sizeof(Ocorrencia));
+        if (temporario == NULL) {
+            printf("Erro de memória. Ocorrência não registrada.\n");
+            return;
+        }
+        *ocorrencias = temporario;
+        *capacidade = novaCapacidade;
+    }
+
+    /* nova aponta para a próxima posição livre do vetor.
+     * Preencher por ponteiro evita copiar a struct inteira. */
+    Ocorrencia *nova = &(*ocorrencias)[*quantidade];
+
+    /* Código sequencial gerado pelo sistema, a partir de 1.
+     * Como nada é apagado de verdade, o código nunca se repete. */
+    nova->codigo = *quantidade + 1;
+
+    printf("\n--- Registrar ocorrência ---\n");
+    printf("Usuário responsável: ");
+    lerTexto(nova->usuario_responsavel, sizeof(nova->usuario_responsavel));
+    printf("Título: ");
+    lerTexto(nova->titulo, sizeof(nova->titulo));
+    printf("Descrição: ");
+    lerTexto(nova->descricao, sizeof(nova->descricao));
+    printf("Local: ");
+    lerTexto(nova->local, sizeof(nova->local));
+    printf("Observação (pode deixar em branco): ");
+    lerTexto(nova->observacao, sizeof(nova->observacao));
+
+    /* Toda ocorrência nasce Aberta, com data de criação e
+     * de atualização iguais, e sem data de conclusão. */
+    nova->status = ABERTA;
+    obterDataAtual(nova->data_criacao, sizeof(nova->data_criacao));
+    strcpy(nova->data_atualizacao, nova->data_criacao);
+    nova->data_conclusao[0] = '\0';
+
+    (*quantidade)++;
+    printf("Ocorrência %d registrada com status %s.\n",
+           nova->codigo, statusParaTexto(nova->status));
 }
