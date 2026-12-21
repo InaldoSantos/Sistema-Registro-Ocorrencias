@@ -107,9 +107,9 @@ int exibirMenu(void) {
     }
 }
 
-/* Ponto de entrada do programa. 
- * Nesta etapa, as opções ainda são avisos: cada função
- * entra nas próximas etapas, uma por vez. */
+/* Ponto de entrada do programa.
+ * Registrar, listar e consultar já funcionam. As opções
+ * restantes ainda são avisos e entram nas próximas etapas. */
 int main(void) {     
     Ocorrencia *ocorrencias = NULL; /* Vetor dinâmico de ocorrências, ainda vazio. */    
     int quantidade = 0; /* Quantidade diz quantos registros existem. */     
@@ -124,10 +124,10 @@ int main(void) {
                 registrarOcorrencia(&ocorrencias, &quantidade, &capacidade);
                 break;
             case 2:
-                printf("Listar: entra na Etapa 3.\n");
+                listarOcorrencias(ocorrencias, quantidade);
                 break;
             case 3:
-                printf("Consultar: entra na Etapa 3.\n");
+                consultarOcorrencia(ocorrencias, quantidade);
                 break;
             case 4:
                 printf("Alterar: entra na Etapa 4.\n");
@@ -240,4 +240,103 @@ void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacid
     (*quantidade)++;
     printf("Ocorrência %d registrada com status %s.\n",
            nova->codigo, statusParaTexto(nova->status));
+}
+
+/*
+ * ============================================================
+ * ETAPA 3: listar e consultar
+ * ============================================================
+ */
+
+/* Procura uma ocorrência pelo código, percorrendo o vetor
+ * do início ao fim. Devolve a posição encontrada, ou -1
+ * quando o código não existe. */
+int buscarPorCodigo(Ocorrencia *ocorrencias, int quantidade, int codigo) {
+    for (int i = 0; i < quantidade; i++) {
+        if (ocorrencias[i].codigo == codigo) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Mostra uma ocorrência completa, campo a campo. */
+void exibirOcorrencia(Ocorrencia *ocorrencia) {
+    printf("\n--- Ocorrência %d ---\n", ocorrencia->codigo);
+    printf("Usuário responsável: %s\n", ocorrencia->usuario_responsavel);
+    printf("Título: %s\n", ocorrencia->titulo);
+    printf("Descrição: %s\n", ocorrencia->descricao);
+    printf("Local: %s\n", ocorrencia->local);
+    printf("Status: %s\n", statusParaTexto(ocorrencia->status));
+
+    /* Observação em branco aparece como traço, para a tela
+     * não ficar com uma linha vazia sem explicação. */
+    printf("Observação: %s\n",
+           ocorrencia->observacao[0] != '\0' ? ocorrencia->observacao : "-");
+    printf("Data de criação: %s\n", ocorrencia->data_criacao);
+    printf("Data de atualização: %s\n", ocorrencia->data_atualizacao);
+
+    /* Enquanto não conclui, a data de conclusão está vazia
+     * e aparece como traço. */
+    printf("Data de conclusão: %s\n",
+           ocorrencia->data_conclusao[0] != '\0' ? ocorrencia->data_conclusao : "-");
+}
+
+/* Lista todas as ocorrências em resumo */
+void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    printf("\n--- Ocorrências registradas (%d) ---\n", quantidade);
+    for (int i = 0; i < quantidade; i++) {
+        printf("%d - %s | Status: %s | Criada em: %s\n",
+               ocorrencias[i].codigo,
+               ocorrencias[i].titulo,
+               statusParaTexto(ocorrencias[i].status),
+               ocorrencias[i].data_criacao);
+    }
+}
+
+/* Consulta uma ocorrência pelo código, mostrando o registro
+ * completo. */
+void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
+    int codigo;
+    int leitura;
+    int posicao;
+
+    /* Sem nenhum registro, não há o que consultar: avisa e
+     * volta ao menu em vez de prender a pessoa no laço. */
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+
+        /* scanf devolve quantos valores conseguiu ler. Se a
+         * pessoa digitar letra, devolve 0, a entrada é limpa
+         * e o código é pedido de novo. */
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+
+        exibirOcorrencia(&ocorrencias[posicao]);
+        return;
+    }
 }
