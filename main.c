@@ -52,6 +52,7 @@ void exibirOcorrencia(Ocorrencia *ocorrencia);
 void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade);
 void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
 void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
+int lerCampoAlteracao(char *campo, int tamanho, const char *rotulo);
 void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 void excluirOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 void alterarStatus(Ocorrencia *ocorrencias, int quantidade);
@@ -108,8 +109,8 @@ int exibirMenu(void) {
 }
 
 /* Ponto de entrada do programa.
- * Registrar, listar e consultar já funcionam. As opções
- * restantes ainda são avisos e entram nas próximas etapas. */
+ * Registrar, listar, consultar e alterar já funcionam. As
+ * opções restantes são avisos e entram nas próximas etapas. */
 int main(void) {     
     Ocorrencia *ocorrencias = NULL; /* Vetor dinâmico de ocorrências, ainda vazio. */    
     int quantidade = 0; /* Quantidade diz quantos registros existem. */     
@@ -130,7 +131,7 @@ int main(void) {
                 consultarOcorrencia(ocorrencias, quantidade);
                 break;
             case 4:
-                printf("Alterar: entra na Etapa 4.\n");
+                alterarOcorrencia(ocorrencias, quantidade);
                 break;
             case 5:
                 printf("Excluir: entra na Etapa 5.\n");
@@ -156,12 +157,21 @@ int main(void) {
  */
 
 /* Lê uma linha de texto com fgets, que respeita o tamanho
- * do destino e não estoura o campo. Remove o Enter do fim. */
+ * do destino e não estoura o campo. Remove o Enter do fim.
+ * Se o texto for maior que o campo, o resto da linha é
+ * descartado para não entrar como resposta da próxima
+ * pergunta. */
 void lerTexto(char *destino, int tamanho) {
     if (fgets(destino, tamanho, stdin) != NULL) {
-        /* strcspn acha a posição do Enter; trocar por '\0'
-         * fecha a string sem o quebra de linha. */
-        destino[strcspn(destino, "\n")] = '\0';
+        if (strchr(destino, '\n') != NULL) {
+            /* strcspn acha a posição do Enter; trocar por '\0'
+             * fecha a string sem o quebra de linha. */
+            destino[strcspn(destino, "\n")] = '\0';
+        } else {
+            /* Não veio Enter: o texto encheu o campo e ainda
+             * sobrou linha para descartar. */
+            limparBuffer();
+        }
     } else {
         destino[0] = '\0';
     }
@@ -339,4 +349,117 @@ void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
         exibirOcorrencia(&ocorrencias[posicao]);
         return;
     }
+}
+
+/*
+ * ============================================================
+ * ETAPA 4: alterar ocorrência
+ * ============================================================
+ */
+
+/* Pergunta um campo da alteração, mostrando o valor atual.
+ * Enter em branco mantém o valor, texto digitado substitui.
+ * Devolve 1 quando o campo mudou e 0 quando ficou igual. */
+int lerCampoAlteracao(char *campo, int tamanho, const char *rotulo) {
+    /* Buffer temporário do tamanho do maior campo, a descrição.
+     * A leitura usa o tamanho do próprio campo, para nunca
+     * estourar o destino ao copiar de volta. */
+    char novo[300];
+
+    printf("%s atual: %s\n", rotulo, campo[0] != '\0' ? campo : "-");
+    printf("Novo valor (Enter mantém): ");
+    lerTexto(novo, tamanho);
+
+    /* Em branco mantém. Texto igual ao atual também não é
+     * mudança, então a data de atualização não se mexe. */
+    if (novo[0] == '\0' || strcmp(novo, campo) == 0) {
+        return 0;
+    }
+
+    strcpy(campo, novo);
+    return 1;
+}
+
+/* Altera título, descrição, local e observação de uma
+ * ocorrência. Código, usuário responsável, status e datas
+ * ficam fora: código é a identidade, responsável é a autoria,
+ * status tem função própria na Etapa 5 e as datas são do
+ * sistema. */
+void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
+    int codigo;
+    int leitura;
+    int posicao;
+    int alterou = 0;
+    Ocorrencia *ocorrencia;
+
+    /* Sem nenhum registro, avisa e volta ao menu, igual ao
+     * consultar. */
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    /* Mesmo laço do consultar: letra ou código inexistente
+     * avisa e pede de novo, 0 volta ao menu. */
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        break;
+    }
+
+    /* Ponteiro direto para o registro dentro do vetor: mexer
+     * nele altera o registro guardado, sem cópia. */
+    ocorrencia = &ocorrencias[posicao];
+
+    /* Cancelada e arquivada são histórico para auditoria e
+     * não se alteram. */
+    if (ocorrencia->status == CANCELADA || ocorrencia->status == ARQUIVADA) {
+        printf("Ocorrência %d está %s e não pode ser alterada.\n",
+               ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    /* Mostra o registro completo antes de perguntar, para a
+     * pessoa ver o que está alterando. */
+    exibirOcorrencia(ocorrencia);
+    printf("\n--- Alterar ocorrência %d ---\n", ocorrencia->codigo);
+    printf("Deixe em branco para manter o valor atual.\n");
+
+    /* Cada campo devolve se mudou. Somando os resultados,
+     * alterou fica maior que zero se algo mudou. */
+    alterou += lerCampoAlteracao(ocorrencia->titulo,
+                                 sizeof(ocorrencia->titulo), "Título");
+    alterou += lerCampoAlteracao(ocorrencia->descricao,
+                                 sizeof(ocorrencia->descricao), "Descrição");
+    alterou += lerCampoAlteracao(ocorrencia->local,
+                                 sizeof(ocorrencia->local), "Local");
+    alterou += lerCampoAlteracao(ocorrencia->observacao,
+                                 sizeof(ocorrencia->observacao), "Observação");
+
+    if (alterou == 0) {
+        printf("Nenhum campo foi alterado.\n");
+        return;
+    }
+
+    /* Só renova a data de atualização quando algo mudou de
+     * verdade. */
+    obterDataAtual(ocorrencia->data_atualizacao,
+                   sizeof(ocorrencia->data_atualizacao));
+    printf("Ocorrência %d alterada.\n", ocorrencia->codigo);
+    exibirOcorrencia(ocorrencia);
 }
