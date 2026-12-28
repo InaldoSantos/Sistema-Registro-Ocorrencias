@@ -109,8 +109,8 @@ int exibirMenu(void) {
 }
 
 /* Ponto de entrada do programa.
- * Registrar, listar, consultar e alterar já funcionam. As
- * opções restantes são avisos e entram nas próximas etapas. */
+ * As seis opções do menu já funcionam. Persistência em
+ * arquivo e perfis de usuário entram nas Etapas 6 e 7. */
 int main(void) {     
     Ocorrencia *ocorrencias = NULL; /* Vetor dinâmico de ocorrências, ainda vazio. */    
     int quantidade = 0; /* Quantidade diz quantos registros existem. */     
@@ -134,10 +134,10 @@ int main(void) {
                 alterarOcorrencia(ocorrencias, quantidade);
                 break;
             case 5:
-                printf("Excluir: entra na Etapa 5.\n");
+                excluirOcorrencia(ocorrencias, quantidade);
                 break;
             case 6:
-                printf("Alterar status: entra na Etapa 5.\n");
+                alterarStatus(ocorrencias, quantidade);
                 break;
             case 0:
                 printf("Encerrando o sistema.\n");
@@ -461,5 +461,194 @@ void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
     obterDataAtual(ocorrencia->data_atualizacao,
                    sizeof(ocorrencia->data_atualizacao));
     printf("Ocorrência %d alterada.\n", ocorrencia->codigo);
+    exibirOcorrencia(ocorrencia);
+}
+
+/*
+ * ============================================================
+ * ETAPA 5: exclusão lógica e alterar status
+ * ============================================================
+ */
+
+/* Exclui uma ocorrência mudando o status para CANCELADA.
+ * O registro continua no vetor, para preservar o histórico,
+ * e segue aparecendo na listagem e no consultar. */
+void excluirOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
+    int codigo;
+    int leitura;
+    int posicao;
+    char resposta[10];
+    Ocorrencia *ocorrencia;
+
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    /* Mesmo laço do consultar e do alterar: letra ou código
+     * inexistente avisa e pede de novo, 0 volta ao menu. */
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        break;
+    }
+
+    ocorrencia = &ocorrencias[posicao];
+
+    /* Cancelada e arquivada são estados finais de histórico:
+     * não se excluem de novo. */
+    if (ocorrencia->status == CANCELADA || ocorrencia->status == ARQUIVADA) {
+        printf("Ocorrência %d está %s e não pode ser excluída.\n",
+               ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    /* Mostra o registro completo e pede confirmação antes de
+     * cancelar, porque é a ação mais destrutiva do sistema. */
+    exibirOcorrencia(ocorrencia);
+    while (1) {
+        printf("\nConfirma o cancelamento? (s/n): ");
+        lerTexto(resposta, sizeof(resposta));
+
+        if (resposta[0] == 's' || resposta[0] == 'S') {
+            break;
+        }
+        if (resposta[0] == 'n' || resposta[0] == 'N') {
+            printf("Cancelamento não confirmado. Nada mudou.\n");
+            return;
+        }
+        printf("Resposta inválida. Digite s ou n.\n");
+    }
+
+    /* Exclusão lógica: só o status muda. A data de conclusão,
+     * se existir, fica como histórico de que ela concluiu. */
+    ocorrencia->status = CANCELADA;
+    obterDataAtual(ocorrencia->data_atualizacao,
+                   sizeof(ocorrencia->data_atualizacao));
+    printf("Ocorrência %d excluída (status Cancelada). "
+           "O registro continua no histórico.\n", ocorrencia->codigo);
+}
+
+/* Altera o status de uma ocorrência para Aberta, Em andamento,
+ * Concluída ou Arquivada. Cancelada não entra aqui: cancelar é
+ * papel da opção 5, excluir, que pede confirmação. */
+void alterarStatus(Ocorrencia *ocorrencias, int quantidade) {
+    int codigo;
+    int leitura;
+    int posicao;
+    int opcao;
+    Ocorrencia *ocorrencia;
+    Status novoStatus;
+
+    /* As opções da tela na ordem, sem a CANCELADA. O índice da
+     * opção escolhida, menos 1, aponta para o status dela. */
+    Status opcoes[4] = {ABERTA, EM_ANDAMENTO, CONCLUIDA, ARQUIVADA};
+
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        break;
+    }
+
+    ocorrencia = &ocorrencias[posicao];
+
+    /* Estado final de histórico não muda de status, igual à
+     * regra de não alterar da Etapa 4. */
+    if (ocorrencia->status == CANCELADA || ocorrencia->status == ARQUIVADA) {
+        printf("Ocorrência %d está %s e não pode mudar de status.\n",
+               ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    printf("\nOcorrência %d, status atual: %s\n",
+           ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+
+    while (1) {
+        printf("1 - Aberta\n");
+        printf("2 - Em andamento\n");
+        printf("3 - Concluída\n");
+        printf("4 - Arquivada\n");
+        printf("0 - Voltar sem mudar\n");
+        printf("Novo status: ");
+
+        leitura = scanf("%d", &opcao);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (opcao == 0) {
+            printf("Nada mudou.\n");
+            return;
+        }
+        if (opcao < 1 || opcao > 4) {
+            printf("Opção inválida. Escolha entre 0 e 4.\n");
+            continue;
+        }
+        break;
+    }
+
+    novoStatus = opcoes[opcao - 1];
+
+    if (novoStatus == ocorrencia->status) {
+        printf("A ocorrência já está %s. Nada mudou.\n",
+               statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    /* A data de conclusão acompanha o status: virar Concluída
+     * preenche, sair de Concluída para Aberta ou Em andamento
+     * limpa, e arquivar uma concluída mantém, porque ela
+     * concluiu de verdade. */
+    if (novoStatus == CONCLUIDA) {
+        obterDataAtual(ocorrencia->data_conclusao,
+                       sizeof(ocorrencia->data_conclusao));
+    } else if (ocorrencia->status == CONCLUIDA && novoStatus != ARQUIVADA) {
+        ocorrencia->data_conclusao[0] = '\0';
+    }
+
+    printf("Status da ocorrência %d alterado de %s para %s.\n",
+           ocorrencia->codigo,
+           statusParaTexto(ocorrencia->status),
+           statusParaTexto(novoStatus));
+    ocorrencia->status = novoStatus;
+    obterDataAtual(ocorrencia->data_atualizacao,
+                   sizeof(ocorrencia->data_atualizacao));
     exibirOcorrencia(ocorrencia);
 }
