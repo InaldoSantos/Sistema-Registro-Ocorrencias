@@ -12,6 +12,10 @@
 #include <string.h>
 #include <time.h>
 
+/* Arquivo onde as ocorrências ficam salvas entre uma abertura
+ * e outra do programa, na pasta de onde ele é executado. */
+#define ARQUIVO_OCORRENCIAS "ocorrencias.txt"
+
 /* Status possíveis de uma ocorrência, conforme os requisitos.
  * ABERTA como 0,
  * EM_ANDAMENTO como 1,
@@ -56,6 +60,8 @@ int lerCampoAlteracao(char *campo, int tamanho, const char *rotulo);
 void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 void excluirOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 void alterarStatus(Ocorrencia *ocorrencias, int quantidade);
+void salvarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
+void carregarOcorrencias(Ocorrencia **ocorrencias, int *quantidade, int *capacidade);
 
 /*
  * ============================================================
@@ -109,13 +115,18 @@ int exibirMenu(void) {
 }
 
 /* Ponto de entrada do programa.
- * As seis opções do menu já funcionam. Persistência em
- * arquivo e perfis de usuário entram nas Etapas 6 e 7. */
+ * As seis opções do menu e a persistência em arquivo já
+ * funcionam. Perfis de usuário entram na Etapa 7. */
 int main(void) {     
     Ocorrencia *ocorrencias = NULL; /* Vetor dinâmico de ocorrências, ainda vazio. */    
     int quantidade = 0; /* Quantidade diz quantos registros existem. */     
     int capacidade = 0; /* Capacidade diz quantos cabem sem crescer. */
     int opcao;
+
+    /* Carrega o que foi salvo na última vez antes de mostrar
+     * o menu. Na primeira abertura o arquivo não existe e o
+     * sistema começa vazio, sem erro. */
+    carregarOcorrencias(&ocorrencias, &quantidade, &capacidade);
 
     do {
         opcao = exibirMenu();
@@ -248,6 +259,7 @@ void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacid
     nova->data_conclusao[0] = '\0';
 
     (*quantidade)++;
+    salvarOcorrencias(*ocorrencias, *quantidade);
     printf("Ocorrência %d registrada com status %s.\n",
            nova->codigo, statusParaTexto(nova->status));
 }
@@ -460,6 +472,7 @@ void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
      * verdade. */
     obterDataAtual(ocorrencia->data_atualizacao,
                    sizeof(ocorrencia->data_atualizacao));
+    salvarOcorrencias(ocorrencias, quantidade);
     printf("Ocorrência %d alterada.\n", ocorrencia->codigo);
     exibirOcorrencia(ocorrencia);
 }
@@ -540,6 +553,7 @@ void excluirOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
     ocorrencia->status = CANCELADA;
     obterDataAtual(ocorrencia->data_atualizacao,
                    sizeof(ocorrencia->data_atualizacao));
+    salvarOcorrencias(ocorrencias, quantidade);
     printf("Ocorrência %d excluída (status Cancelada). "
            "O registro continua no histórico.\n", ocorrencia->codigo);
 }
@@ -650,5 +664,135 @@ void alterarStatus(Ocorrencia *ocorrencias, int quantidade) {
     ocorrencia->status = novoStatus;
     obterDataAtual(ocorrencia->data_atualizacao,
                    sizeof(ocorrencia->data_atualizacao));
+    salvarOcorrencias(ocorrencias, quantidade);
     exibirOcorrencia(ocorrencia);
+}
+
+/*
+ * ============================================================
+ * ETAPA 6: persistência em arquivo
+ * ============================================================
+ */
+
+/* Salva todas as ocorrências no arquivo, sobrescrevendo o
+ * conteúdo anterior. Formato de texto, um campo por linha: a
+ * primeira linha é a quantidade de registros e depois vêm dez
+ * linhas por ocorrência, na ordem da struct. Campo vazio vira
+ * linha vazia. É chamada depois de cada mudança, registrar,
+ * alterar, excluir e alterar status, para não perder nada se o
+ * programa fechar sem sair pelo menu. */
+void salvarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
+    FILE *arquivo = fopen(ARQUIVO_OCORRENCIAS, "w");
+
+    /* Se não der para abrir, por exemplo pasta sem permissão,
+     * avisa e segue: os dados continuam na memória. */
+    if (arquivo == NULL) {
+        printf("Aviso: não foi possível salvar em %s.\n",
+               ARQUIVO_OCORRENCIAS);
+        return;
+    }
+
+    fprintf(arquivo, "%d\n", quantidade);
+    for (int i = 0; i < quantidade; i++) {
+        fprintf(arquivo, "%d\n", ocorrencias[i].codigo);
+        fprintf(arquivo, "%s\n", ocorrencias[i].usuario_responsavel);
+        fprintf(arquivo, "%s\n", ocorrencias[i].titulo);
+        fprintf(arquivo, "%s\n", ocorrencias[i].descricao);
+        fprintf(arquivo, "%s\n", ocorrencias[i].local);
+
+        /* O status vai como número, o valor do enum. Quem
+         * traduz para a tela é o statusParaTexto. */
+        fprintf(arquivo, "%d\n", ocorrencias[i].status);
+        fprintf(arquivo, "%s\n", ocorrencias[i].observacao);
+        fprintf(arquivo, "%s\n", ocorrencias[i].data_criacao);
+        fprintf(arquivo, "%s\n", ocorrencias[i].data_atualizacao);
+        fprintf(arquivo, "%s\n", ocorrencias[i].data_conclusao);
+    }
+
+    fclose(arquivo);
+}
+
+/* Lê uma linha do arquivo para dentro de um campo, removendo o
+ * Enter do fim. Linha vazia volta como campo vazio, que é o
+ * caso da observação e da data de conclusão. */
+static void lerCampoArquivo(FILE *arquivo, char *destino, int tamanho) {
+    if (fgets(destino, tamanho, arquivo) == NULL) {
+        destino[0] = '\0';
+        return;
+    }
+    destino[strcspn(destino, "\r\n")] = '\0';
+}
+
+/* Carrega as ocorrências salvas, montando o vetor com realloc
+ * no mesmo padrão do registrar. Sem arquivo, é a primeira
+ * abertura: começa vazio, sem erro. */
+void carregarOcorrencias(Ocorrencia **ocorrencias, int *quantidade,
+                         int *capacidade) {
+    FILE *arquivo = fopen(ARQUIVO_OCORRENCIAS, "r");
+    int quantidadeArquivo;
+    char linha[20];
+
+    if (arquivo == NULL) {
+        return;
+    }
+
+    /* A primeira linha diz quantos registros vêm depois. */
+    lerCampoArquivo(arquivo, linha, sizeof(linha));
+    quantidadeArquivo = atoi(linha);
+    if (quantidadeArquivo <= 0) {
+        fclose(arquivo);
+        return;
+    }
+
+    /* Aloca de uma vez o espaço dos registros salvos. O
+     * resultado do realloc vai para variável temporária, igual
+     * ao registrar. */
+    Ocorrencia *temporario = realloc(*ocorrencias,
+                                     quantidadeArquivo * sizeof(Ocorrencia));
+    if (temporario == NULL) {
+        printf("Aviso: sem memória para carregar as ocorrências salvas.\n");
+        fclose(arquivo);
+        return;
+    }
+    *ocorrencias = temporario;
+    *capacidade = quantidadeArquivo;
+
+    for (int i = 0; i < quantidadeArquivo; i++) {
+        Ocorrencia *ocorrencia = &(*ocorrencias)[i];
+        int statusLido;
+
+        lerCampoArquivo(arquivo, linha, sizeof(linha));
+        ocorrencia->codigo = atoi(linha);
+        lerCampoArquivo(arquivo, ocorrencia->usuario_responsavel,
+                        sizeof(ocorrencia->usuario_responsavel));
+        lerCampoArquivo(arquivo, ocorrencia->titulo,
+                        sizeof(ocorrencia->titulo));
+        lerCampoArquivo(arquivo, ocorrencia->descricao,
+                        sizeof(ocorrencia->descricao));
+        lerCampoArquivo(arquivo, ocorrencia->local,
+                        sizeof(ocorrencia->local));
+
+        /* Status fora do intervalo do enum não existe: avisa e
+         * trata como Aberta, em vez de carregar valor inválido. */
+        lerCampoArquivo(arquivo, linha, sizeof(linha));
+        statusLido = atoi(linha);
+        if (statusLido < ABERTA || statusLido > ARQUIVADA) {
+            printf("Aviso: status inválido da ocorrência %d no arquivo, "
+                   "carregada como Aberta.\n", ocorrencia->codigo);
+            statusLido = ABERTA;
+        }
+        ocorrencia->status = (Status) statusLido;
+
+        lerCampoArquivo(arquivo, ocorrencia->observacao,
+                        sizeof(ocorrencia->observacao));
+        lerCampoArquivo(arquivo, ocorrencia->data_criacao,
+                        sizeof(ocorrencia->data_criacao));
+        lerCampoArquivo(arquivo, ocorrencia->data_atualizacao,
+                        sizeof(ocorrencia->data_atualizacao));
+        lerCampoArquivo(arquivo, ocorrencia->data_conclusao,
+                        sizeof(ocorrencia->data_conclusao));
+    }
+
+    *quantidade = quantidadeArquivo;
+    fclose(arquivo);
 }
