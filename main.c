@@ -31,6 +31,15 @@ typedef enum {
     ARQUIVADA
 } Status;
 
+/* Perfis de quem usa o sistema, conforme os requisitos.
+ * O usuário comum registra, consulta só as próprias, edita e
+ * solicita cancelamento. O inspetor lista todas, pesquisa por
+ * código, altera status, registra observações e exclui. */
+typedef enum {
+    USUARIO_COMUM,
+    INSPETOR
+} Perfil;
+
 /* Estrutura de uma ocorrência. */
 typedef struct {
     int codigo;                    /* identificador único, gerado pelo sistema */
@@ -47,21 +56,29 @@ typedef struct {
 
 /* Protótipos das funções */
 void limparBuffer(void);
-int exibirMenu(void);
+int exibirMenu(Perfil perfil, const char *nomeUsuario);
 void lerTexto(char *destino, int tamanho);
 void obterDataAtual(char *destino, int tamanho);
 const char *statusParaTexto(Status status);
 int buscarPorCodigo(Ocorrencia *ocorrencias, int quantidade, int codigo);
 void exibirOcorrencia(Ocorrencia *ocorrencia);
-void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade);
-void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
-void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
+void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade,
+                         const char *nomeUsuario);
+void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade,
+                       const char *nomeFiltro);
+void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade,
+                         const char *nomeFiltro);
 int lerCampoAlteracao(char *campo, int tamanho, const char *rotulo);
-void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade);
+void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade,
+                       const char *nomeUsuario);
 void excluirOcorrencia(Ocorrencia *ocorrencias, int quantidade);
 void alterarStatus(Ocorrencia *ocorrencias, int quantidade);
 void salvarOcorrencias(Ocorrencia *ocorrencias, int quantidade);
 void carregarOcorrencias(Ocorrencia **ocorrencias, int *quantidade, int *capacidade);
+void identificarUsuario(Perfil *perfil, char *nomeUsuario, int tamanho);
+void solicitarCancelamento(Ocorrencia *ocorrencias, int quantidade,
+                           const char *nomeUsuario);
+void registrarObservacao(Ocorrencia *ocorrencias, int quantidade);
 
 /*
  * ============================================================
@@ -79,20 +96,31 @@ void limparBuffer(void) {
     }
 }
 
-/* Mostra as opções, lê a escolha e só devolve quando ela
- * for um número inteiro entre 0 e 6. */
-int exibirMenu(void) {
+/* Mostra as opções do perfil de quem está usando, lê a
+ * escolha e só devolve quando ela for um número inteiro
+ * entre 0 e 6. Cada perfil só vê o que pode fazer. */
+int exibirMenu(Perfil perfil, const char *nomeUsuario) {
     int opcao;
     int leitura;
 
     while (1) {
         printf("\n=== Sistema de Registro de Ocorrências ===\n");
-        printf("1 - Registrar ocorrência\n");
-        printf("2 - Listar ocorrências\n");
-        printf("3 - Consultar ocorrência\n");
-        printf("4 - Alterar ocorrência\n");
-        printf("5 - Excluir ocorrência\n");
-        printf("6 - Alterar status\n");
+        printf("Usuário: %s (%s)\n", nomeUsuario,
+               perfil == INSPETOR ? "inspetor" : "usuário comum");
+        if (perfil == USUARIO_COMUM) {
+            printf("1 - Registrar ocorrência\n");
+            printf("2 - Listar minhas ocorrências\n");
+            printf("3 - Consultar ocorrência\n");
+            printf("4 - Alterar ocorrência\n");
+            printf("5 - Solicitar cancelamento\n");
+        } else {
+            printf("1 - Listar todas as ocorrências\n");
+            printf("2 - Consultar ocorrência\n");
+            printf("3 - Alterar status\n");
+            printf("4 - Registrar observação\n");
+            printf("5 - Excluir ocorrência\n");
+        }
+        printf("6 - Trocar de usuário\n");
         printf("0 - Sair\n");
         printf("Escolha uma opção: ");
 
@@ -115,44 +143,78 @@ int exibirMenu(void) {
 }
 
 /* Ponto de entrada do programa.
- * As seis opções do menu e a persistência em arquivo já
- * funcionam. Perfis de usuário entram na Etapa 7. */
+ * Sistema completo: os dois perfis, as operações de cada um
+ * e a persistência em arquivo. */
 int main(void) {     
     Ocorrencia *ocorrencias = NULL; /* Vetor dinâmico de ocorrências, ainda vazio. */    
     int quantidade = 0; /* Quantidade diz quantos registros existem. */     
     int capacidade = 0; /* Capacidade diz quantos cabem sem crescer. */
     int opcao;
+    Perfil perfil;
+    char nomeUsuario[50];
 
     /* Carrega o que foi salvo na última vez antes de mostrar
      * o menu. Na primeira abertura o arquivo não existe e o
      * sistema começa vazio, sem erro. */
     carregarOcorrencias(&ocorrencias, &quantidade, &capacidade);
 
-    do {
-        opcao = exibirMenu();
+    /* Quem está usando, perfil e nome, vale para a sessão e
+     * decide o menu e o que cada função enxerga. */
+    identificarUsuario(&perfil, nomeUsuario, sizeof(nomeUsuario));
 
-        switch (opcao) {
-            case 1:
-                registrarOcorrencia(&ocorrencias, &quantidade, &capacidade);
-                break;
-            case 2:
-                listarOcorrencias(ocorrencias, quantidade);
-                break;
-            case 3:
-                consultarOcorrencia(ocorrencias, quantidade);
-                break;
-            case 4:
-                alterarOcorrencia(ocorrencias, quantidade);
-                break;
-            case 5:
-                excluirOcorrencia(ocorrencias, quantidade);
-                break;
-            case 6:
-                alterarStatus(ocorrencias, quantidade);
-                break;
-            case 0:
-                printf("Encerrando o sistema.\n");
-                break;
+    do {
+        opcao = exibirMenu(perfil, nomeUsuario);
+
+        if (opcao == 6) {
+            identificarUsuario(&perfil, nomeUsuario, sizeof(nomeUsuario));
+            continue;
+        }
+        if (opcao == 0) {
+            printf("Encerrando o sistema.\n");
+            break;
+        }
+
+        /* O mesmo número chama funções diferentes conforme o
+         * perfil, igual ao menu que foi mostrado. */
+        if (perfil == USUARIO_COMUM) {
+            switch (opcao) {
+                case 1:
+                    registrarOcorrencia(&ocorrencias, &quantidade,
+                                        &capacidade, nomeUsuario);
+                    break;
+                case 2:
+                    listarOcorrencias(ocorrencias, quantidade, nomeUsuario);
+                    break;
+                case 3:
+                    consultarOcorrencia(ocorrencias, quantidade, nomeUsuario);
+                    break;
+                case 4:
+                    alterarOcorrencia(ocorrencias, quantidade, nomeUsuario);
+                    break;
+                case 5:
+                    solicitarCancelamento(ocorrencias, quantidade,
+                                          nomeUsuario);
+                    break;
+            }
+        } else {
+            switch (opcao) {
+                case 1:
+                    /* Nome de filtro NULL: o inspetor lista todas. */
+                    listarOcorrencias(ocorrencias, quantidade, NULL);
+                    break;
+                case 2:
+                    consultarOcorrencia(ocorrencias, quantidade, NULL);
+                    break;
+                case 3:
+                    alterarStatus(ocorrencias, quantidade);
+                    break;
+                case 4:
+                    registrarObservacao(ocorrencias, quantidade);
+                    break;
+                case 5:
+                    excluirOcorrencia(ocorrencias, quantidade);
+                    break;
+            }
         }
     } while (opcao != 0);
 
@@ -212,7 +274,8 @@ const char *statusParaTexto(Status status) {
 /* Registra uma nova ocorrência no vetor dinâmico.
  * Se o vetor estiver cheio, dobra a capacidade com realloc
  * antes de guardar, sem limite fixo de registros. */
-void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade) {
+void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacidade,
+                         const char *nomeUsuario) {
     /* Crescimento do vetor: quando quantidade iguala a
      * capacidade, dobra. Começa com 4 posições. */
     if (*quantidade == *capacidade) {
@@ -240,8 +303,10 @@ void registrarOcorrencia(Ocorrencia **ocorrencias, int *quantidade, int *capacid
     nova->codigo = *quantidade + 1;
 
     printf("\n--- Registrar ocorrência ---\n");
-    printf("Usuário responsável: ");
-    lerTexto(nova->usuario_responsavel, sizeof(nova->usuario_responsavel));
+
+    /* O responsável é quem está usando o sistema, sem
+     * perguntar de novo a cada registro. */
+    strcpy(nova->usuario_responsavel, nomeUsuario);
     printf("Título: ");
     lerTexto(nova->titulo, sizeof(nova->titulo));
     printf("Descrição: ");
@@ -304,15 +369,36 @@ void exibirOcorrencia(Ocorrencia *ocorrencia) {
            ocorrencia->data_conclusao[0] != '\0' ? ocorrencia->data_conclusao : "-");
 }
 
-/* Lista todas as ocorrências em resumo */
-void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
-    if (quantidade == 0) {
-        printf("Nenhuma ocorrência registrada.\n");
+/* Lista as ocorrências em resumo. Com nome de filtro, só as
+ * daquele usuário, que é a listagem do usuário comum. Com
+ * filtro NULL, todas, que é a listagem do inspetor. */
+void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade,
+                       const char *nomeFiltro) {
+    int mostradas = 0;
+
+    for (int i = 0; i < quantidade; i++) {
+        if (nomeFiltro == NULL ||
+            strcmp(ocorrencias[i].usuario_responsavel, nomeFiltro) == 0) {
+            mostradas++;
+        }
+    }
+
+    if (mostradas == 0) {
+        printf("%s\n", nomeFiltro == NULL
+               ? "Nenhuma ocorrência registrada."
+               : "Você ainda não tem ocorrências registradas.");
         return;
     }
 
-    printf("\n--- Ocorrências registradas (%d) ---\n", quantidade);
+    printf("\n--- %s (%d) ---\n",
+           nomeFiltro == NULL ? "Ocorrências registradas"
+                              : "Minhas ocorrências",
+           mostradas);
     for (int i = 0; i < quantidade; i++) {
+        if (nomeFiltro != NULL &&
+            strcmp(ocorrencias[i].usuario_responsavel, nomeFiltro) != 0) {
+            continue;
+        }
         printf("%d - %s | Status: %s | Criada em: %s\n",
                ocorrencias[i].codigo,
                ocorrencias[i].titulo,
@@ -322,8 +408,11 @@ void listarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
 }
 
 /* Consulta uma ocorrência pelo código, mostrando o registro
- * completo. */
-void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
+ * completo. Com nome de filtro, o usuário comum só consulta
+ * as próprias. Com filtro NULL, o inspetor consulta qualquer
+ * uma. */
+void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade,
+                         const char *nomeFiltro) {
     int codigo;
     int leitura;
     int posicao;
@@ -355,6 +444,12 @@ void consultarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
         posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
         if (posicao == -1) {
             printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        if (nomeFiltro != NULL &&
+            strcmp(ocorrencias[posicao].usuario_responsavel,
+                   nomeFiltro) != 0) {
+            printf("A ocorrência %d não é sua.\n", codigo);
             continue;
         }
 
@@ -395,9 +490,10 @@ int lerCampoAlteracao(char *campo, int tamanho, const char *rotulo) {
 /* Altera título, descrição, local e observação de uma
  * ocorrência. Código, usuário responsável, status e datas
  * ficam fora: código é a identidade, responsável é a autoria,
- * status tem função própria na Etapa 5 e as datas são do
- * sistema. */
-void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
+ * status é papel do inspetor e as datas são do sistema. Só o
+ * dono altera a própria ocorrência. */
+void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade,
+                       const char *nomeUsuario) {
     int codigo;
     int leitura;
     int posicao;
@@ -437,6 +533,11 @@ void alterarOcorrencia(Ocorrencia *ocorrencias, int quantidade) {
     /* Ponteiro direto para o registro dentro do vetor: mexer
      * nele altera o registro guardado, sem cópia. */
     ocorrencia = &ocorrencias[posicao];
+
+    if (strcmp(ocorrencia->usuario_responsavel, nomeUsuario) != 0) {
+        printf("A ocorrência %d não é sua.\n", ocorrencia->codigo);
+        return;
+    }
 
     /* Cancelada e arquivada são histórico para auditoria e
      * não se alteram. */
@@ -679,7 +780,8 @@ void alterarStatus(Ocorrencia *ocorrencias, int quantidade) {
  * primeira linha é a quantidade de registros e depois vêm dez
  * linhas por ocorrência, na ordem da struct. Campo vazio vira
  * linha vazia. É chamada depois de cada mudança, registrar,
- * alterar, excluir e alterar status, para não perder nada se o
+ * alterar, excluir, alterar status, solicitar cancelamento e
+ * registrar observação, para não perder nada se o
  * programa fechar sem sair pelo menu. */
 void salvarOcorrencias(Ocorrencia *ocorrencias, int quantidade) {
     FILE *arquivo = fopen(ARQUIVO_OCORRENCIAS, "w");
@@ -795,4 +897,221 @@ void carregarOcorrencias(Ocorrencia **ocorrencias, int *quantidade,
 
     *quantidade = quantidadeArquivo;
     fclose(arquivo);
+}
+
+/*
+ * ============================================================
+ * ETAPA 7: perfis de usuário comum e inspetor
+ * ============================================================
+ */
+
+/* Pergunta quem está usando o sistema: o perfil e o nome.
+ * Sem senha e sem cadastro, porque os requisitos falam em
+ * perfis e no que cada um pode fazer, não em autenticação. O
+ * nome vale para a sessão: vira o responsável ao registrar e
+ * é a chave do filtro das próprias ocorrências. A comparação
+ * é exata, então a pessoa digita sempre do mesmo jeito. */
+void identificarUsuario(Perfil *perfil, char *nomeUsuario, int tamanho) {
+    int opcao;
+    int leitura;
+
+    printf("\n=== Sistema de Registro de Ocorrências ===\n");
+    while (1) {
+        printf("1 - Usuário comum\n");
+        printf("2 - Inspetor\n");
+        printf("Escolha o perfil: ");
+
+        leitura = scanf("%d", &opcao);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (opcao != 1 && opcao != 2) {
+            printf("Opção inválida. Escolha 1 ou 2.\n");
+            continue;
+        }
+        break;
+    }
+    *perfil = (opcao == 2) ? INSPETOR : USUARIO_COMUM;
+
+    /* Nome em branco não identifica ninguém: pede de novo. */
+    while (1) {
+        printf("Seu nome: ");
+        lerTexto(nomeUsuario, tamanho);
+        if (nomeUsuario[0] != '\0') {
+            break;
+        }
+        printf("Digite um nome para continuar.\n");
+    }
+}
+
+/* Acrescenta um texto ao fim da observação, separando do que
+ * já estava lá, sem apagar o histórico e sem estourar o
+ * tamanho do campo: se não couber inteiro, entra o que couber. */
+static void acrescentarObservacao(Ocorrencia *ocorrencia, const char *texto) {
+    int espaco;
+
+    if (ocorrencia->observacao[0] == '\0') {
+        strncpy(ocorrencia->observacao, texto,
+                sizeof(ocorrencia->observacao) - 1);
+        ocorrencia->observacao[sizeof(ocorrencia->observacao) - 1] = '\0';
+        return;
+    }
+
+    espaco = (int) sizeof(ocorrencia->observacao) - 1
+             - (int) strlen(ocorrencia->observacao);
+    if (espaco > 3) {
+        strcat(ocorrencia->observacao, " | ");
+        strncat(ocorrencia->observacao, texto, espaco - 3);
+    }
+}
+
+/* O usuário comum solicita o cancelamento de uma ocorrência
+ * dele. O pedido fica registrado na observação e o status não
+ * muda ainda: quem efetiva é o inspetor, pela opção excluir
+ * do menu dele, ou responde com uma observação. */
+void solicitarCancelamento(Ocorrencia *ocorrencias, int quantidade,
+                           const char *nomeUsuario) {
+    int codigo;
+    int leitura;
+    int posicao;
+    char resposta[10];
+    Ocorrencia *ocorrencia;
+
+    if (quantidade == 0) {
+        printf("Você ainda não tem ocorrências registradas.\n");
+        return;
+    }
+
+    /* Mesmo laço do consultar e do alterar: letra ou código
+     * inexistente avisa e pede de novo, 0 volta ao menu. */
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        if (strcmp(ocorrencias[posicao].usuario_responsavel,
+                   nomeUsuario) != 0) {
+            printf("A ocorrência %d não é sua.\n", codigo);
+            continue;
+        }
+        break;
+    }
+
+    ocorrencia = &ocorrencias[posicao];
+
+    /* Estado final de histórico não recebe pedido novo. */
+    if (ocorrencia->status == CANCELADA || ocorrencia->status == ARQUIVADA) {
+        printf("Ocorrência %d está %s e não pode ser cancelada.\n",
+               ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    /* Pedido já registrado não se duplica. */
+    if (strstr(ocorrencia->observacao, "Cancelamento solicitado") != NULL) {
+        printf("O cancelamento da ocorrência %d já foi solicitado e "
+               "aguarda o inspetor.\n", ocorrencia->codigo);
+        return;
+    }
+
+    exibirOcorrencia(ocorrencia);
+    while (1) {
+        printf("\nConfirma a solicitação de cancelamento? (s/n): ");
+        lerTexto(resposta, sizeof(resposta));
+
+        if (resposta[0] == 's' || resposta[0] == 'S') {
+            break;
+        }
+        if (resposta[0] == 'n' || resposta[0] == 'N') {
+            printf("Solicitação não confirmada. Nada mudou.\n");
+            return;
+        }
+        printf("Resposta inválida. Digite s ou n.\n");
+    }
+
+    acrescentarObservacao(ocorrencia,
+                          "Cancelamento solicitado pelo usuário.");
+    obterDataAtual(ocorrencia->data_atualizacao,
+                   sizeof(ocorrencia->data_atualizacao));
+    salvarOcorrencias(ocorrencias, quantidade);
+    printf("Cancelamento da ocorrência %d solicitado. "
+           "O inspetor vai avaliar.\n", ocorrencia->codigo);
+}
+
+/* O inspetor registra uma observação numa ocorrência,
+ * acrescentando ao que já estava lá para preservar o
+ * histórico, incluindo um pedido de cancelamento. */
+void registrarObservacao(Ocorrencia *ocorrencias, int quantidade) {
+    int codigo;
+    int leitura;
+    int posicao;
+    char nova[200];
+    Ocorrencia *ocorrencia;
+
+    if (quantidade == 0) {
+        printf("Nenhuma ocorrência registrada.\n");
+        return;
+    }
+
+    while (1) {
+        printf("\nDigite o código da ocorrência (0 para voltar ao menu): ");
+        leitura = scanf("%d", &codigo);
+        limparBuffer();
+
+        if (leitura != 1) {
+            printf("Entrada inválida. Digite um número.\n");
+            continue;
+        }
+        if (codigo == 0) {
+            return;
+        }
+
+        posicao = buscarPorCodigo(ocorrencias, quantidade, codigo);
+        if (posicao == -1) {
+            printf("Ocorrência %d não encontrada.\n", codigo);
+            continue;
+        }
+        break;
+    }
+
+    ocorrencia = &ocorrencias[posicao];
+
+    if (ocorrencia->status == CANCELADA || ocorrencia->status == ARQUIVADA) {
+        printf("Ocorrência %d está %s e não recebe observação nova.\n",
+               ocorrencia->codigo, statusParaTexto(ocorrencia->status));
+        return;
+    }
+
+    printf("\nOcorrência %d, observação atual: %s\n",
+           ocorrencia->codigo,
+           ocorrencia->observacao[0] != '\0' ? ocorrencia->observacao : "-");
+    printf("Nova observação (Enter cancela): ");
+    lerTexto(nova, sizeof(nova));
+
+    if (nova[0] == '\0') {
+        printf("Nenhuma observação registrada.\n");
+        return;
+    }
+
+    acrescentarObservacao(ocorrencia, nova);
+    obterDataAtual(ocorrencia->data_atualizacao,
+                   sizeof(ocorrencia->data_atualizacao));
+    salvarOcorrencias(ocorrencias, quantidade);
+    printf("Observação registrada na ocorrência %d.\n", ocorrencia->codigo);
+    exibirOcorrencia(ocorrencia);
 }
